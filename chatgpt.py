@@ -92,6 +92,7 @@ class ChatGPT:
                 ];
 
                 const editor = elements.find(el => {
+
                     const rect = el.getBoundingClientRect();
                     const style = getComputedStyle(el);
 
@@ -129,7 +130,9 @@ class ChatGPT:
         info = json.loads(result)
 
         if info.get("result") != "OK":
-            raise RuntimeError("没有找到可见的 ChatGPT 输入框。")
+            raise RuntimeError(
+                "没有找到可见的 ChatGPT 输入框。"
+            )
 
         print("输入框定位：", info)
 
@@ -228,6 +231,7 @@ class ChatGPT:
             );
 
             return JSON.stringify({
+
                 activeElement: {
                     tag: document.activeElement?.tagName,
                     id: document.activeElement?.id,
@@ -235,8 +239,10 @@ class ChatGPT:
                         "data-testid"
                     )
                 },
+
                 editors: editorInfo,
                 buttons: buttons
+
             });
 
         })()
@@ -263,6 +269,111 @@ class ChatGPT:
         return info
 
     # --------------------------------------------------
+    # 等待发送按钮
+    # --------------------------------------------------
+
+    def wait_for_send_button(self, timeout=180):
+
+        print("等待 ChatGPT 可以发送消息……")
+
+        start = time.time()
+        last_status = None
+
+        while time.time() - start < timeout:
+
+            expression = """
+            (() => {
+
+                const buttons = [
+                    ...document.querySelectorAll("button")
+                ];
+
+                const visible = button => {
+
+                    const rect = button.getBoundingClientRect();
+                    const style = getComputedStyle(button);
+
+                    return (
+                        rect.width > 0 &&
+                        rect.height > 0 &&
+                        style.visibility !== 'hidden' &&
+                        style.display !== 'none'
+                    );
+                };
+
+                const sendButton = buttons.find(button => {
+
+                    const label = (
+                        button.getAttribute("aria-label") || ""
+                    ).toLowerCase();
+
+                    const testid = (
+                        button.getAttribute("data-testid") || ""
+                    ).toLowerCase();
+
+                    return (
+                        visible(button) &&
+                        (
+                            label === "send" ||
+                            testid.includes("send")
+                        )
+                    );
+                });
+
+                const stopButton = buttons.find(button => {
+
+                    const label = (
+                        button.getAttribute("aria-label") || ""
+                    ).toLowerCase();
+
+                    const testid = (
+                        button.getAttribute("data-testid") || ""
+                    ).toLowerCase();
+
+                    return (
+                        visible(button) &&
+                        (
+                            label === "stop" ||
+                            testid.includes("stop")
+                        )
+                    );
+                });
+
+                if (sendButton && !sendButton.disabled) {
+                    return "READY";
+                }
+
+                if (stopButton) {
+                    return "GENERATING";
+                }
+
+                if (sendButton && sendButton.disabled) {
+                    return "DISABLED";
+                }
+
+                return "WAITING";
+
+            })()
+            """
+
+            status = self.evaluate(expression)
+
+            if status != last_status:
+                print("当前状态：", status)
+                last_status = status
+
+            if status == "READY":
+                print("发送按钮已就绪。")
+                return
+
+            time.sleep(1)
+
+        raise TimeoutError(
+            f"等待发送按钮超时（{timeout} 秒）。"
+            "请检查 ChatGPT 页面状态。"
+        )
+
+    # --------------------------------------------------
     # 点击发送
     # --------------------------------------------------
 
@@ -278,6 +389,7 @@ class ChatGPT:
             const button = buttons.find(button => {
 
                 const rect = button.getBoundingClientRect();
+                const style = getComputedStyle(button);
 
                 const label = (
                     button.getAttribute("aria-label") || ""
@@ -290,13 +402,13 @@ class ChatGPT:
                 return (
                     rect.width > 0 &&
                     rect.height > 0 &&
+                    style.visibility !== 'hidden' &&
+                    style.display !== 'none' &&
                     (
                         label === "send" ||
-                        label.includes("send") ||
                         testid.includes("send")
                     )
                 );
-
             });
 
             if (!button) {
@@ -317,7 +429,11 @@ class ChatGPT:
         result = self.evaluate(expression)
 
         if result != "OK":
-            raise RuntimeError(f"无法发送消息：{result}")
+            raise RuntimeError(
+                f"无法发送消息：{result}"
+            )
+
+        print("消息已点击发送。")
 
     # --------------------------------------------------
     # 发送文本
@@ -327,23 +443,13 @@ class ChatGPT:
 
         self.type_text(text)
 
-        info = self.diagnose_page()
+        # 输出诊断信息，但不依赖诊断结果判断按钮
+        self.diagnose_page()
 
-        send_buttons = [
-            b for b in info["buttons"]
-            if (
-                "send" in (b.get("ariaLabel") or "").lower()
-                or "send" in (b.get("testId") or "").lower()
-            )
-        ]
+        # 等待上一条回答结束，直到 Send 按钮出现
+        self.wait_for_send_button(timeout=180)
 
-        print("发送按钮检测：", send_buttons)
-
-        if not send_buttons:
-            raise RuntimeError(
-                "输入后没有找到发送按钮，请检查上面的诊断信息。"
-            )
-
+        # 点击发送
         self.click_send_button()
 
         time.sleep(0.5)
@@ -391,7 +497,9 @@ class ChatGPT:
         result = self.evaluate(expression)
 
         if result != "OK":
-            raise RuntimeError(f"无法开启新对话：{result}")
+            raise RuntimeError(
+                f"无法开启新对话：{result}"
+            )
 
         time.sleep(1.5)
 
@@ -400,6 +508,7 @@ class ChatGPT:
     # --------------------------------------------------
 
     def close(self):
+
         self.monitor.close()
 
 
@@ -408,8 +517,10 @@ if __name__ == "__main__":
     chatgpt = ChatGPT()
 
     try:
+
         answer = chatgpt.ask("测试消息")
         print(answer)
 
     finally:
+
         chatgpt.close()
